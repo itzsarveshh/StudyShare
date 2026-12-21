@@ -8,12 +8,13 @@ import {
   FolderPlus,
   HardDrive,
   Pencil,
+  Search,
   Shield,
   Trash2,
   Users,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { formatBytes, formatRelativeDate } from '../lib/constants';
 import { studyShareService } from '../services/studyShareService';
@@ -25,6 +26,8 @@ import type {
   Profile,
   StudyFile,
 } from '../types';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { FileTypeBadge } from './FileTypeBadge';
 
 interface AdminDashboardProps {
   folders: Folder[];
@@ -33,7 +36,7 @@ interface AdminDashboardProps {
   onNotify: (msg: string) => void;
 }
 
-type AdminTab = 'overview' | 'reports' | 'folders' | 'users';
+type AdminTab = 'overview' | 'files' | 'reports' | 'folders' | 'users';
 
 export function AdminDashboard({
   folders,
@@ -48,6 +51,15 @@ export function AdminDashboard({
   const [users, setUsers] = useState<Profile[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // File management & confirmation modal state
+  const [fileSearch, setFileSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    file: StudyFile;
+    reportId?: string;
+  } | null>(null);
+  const [deletingFile, setDeletingFile] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Folder creation form
   const [newFolderName, setNewFolderName] = useState('');
@@ -131,21 +143,81 @@ export function AdminDashboard({
     }
   };
 
+  const folderMap = useMemo(
+    () => new Map(folders.map((f) => [f.id, f])),
+    [folders]
+  );
+
+  const getFolderLabel = (folderId: string) => {
+    const folder = folderMap.get(folderId);
+    if (!folder) return 'General';
+    if (folder.parent_id) {
+      const parent = folderMap.get(folder.parent_id);
+      return parent ? `${parent.name} / ${folder.name}` : folder.name;
+    }
+    return folder.name;
+  };
+
+  const filteredAdminFiles = useMemo(() => {
+    const q = fileSearch.trim().toLowerCase();
+    if (!q) return files;
+    return files.filter((f) => {
+      const folderLabel = getFolderLabel(f.folder_id).toLowerCase();
+      return (
+        f.name.toLowerCase().includes(q) ||
+        f.uploader_name.toLowerCase().includes(q) ||
+        (f.description && f.description.toLowerCase().includes(q)) ||
+        folderLabel.includes(q)
+      );
+    });
+  }, [files, fileSearch, folderMap]);
+
+  const handleRequestDeleteFile = (file: StudyFile, reportId?: string) => {
+    setDeleteError(null);
+    setDeleteTarget({ file, reportId });
+  };
+
+  const handleConfirmDeleteFile = async (file: StudyFile) => {
+    setDeletingFile(true);
+    setDeleteError(null);
+    try {
+      await studyShareService.deleteFile(file, currentAdmin);
+      if (deleteTarget?.reportId) {
+        await studyShareService.updateReportStatus(
+          deleteTarget.reportId,
+          'resolved',
+          currentAdmin
+        );
+      }
+      setDeleteTarget(null);
+      await Promise.all([onRefreshData(), loadAdminData()]);
+      onNotify(
+        deleteTarget?.reportId
+          ? 'Reported file deleted and report resolved.'
+          : `Deleted "${file.name}" from storage and database.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete file.';
+      setDeleteError(msg);
+      onNotify(msg);
+    } finally {
+      setDeletingFile(false);
+    }
+  };
+
   const handleDeleteReportedFile = async (report: FileReport) => {
     const target = files.find((f) => f.id === report.file_id);
     if (!target) {
-      await studyShareService.updateReportStatus(report.id, 'resolved', currentAdmin);
-      await loadAdminData();
+      try {
+        await studyShareService.updateReportStatus(report.id, 'resolved', currentAdmin);
+        await loadAdminData();
+        onNotify('Report marked resolved (file already removed).');
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : 'Failed to update report.');
+      }
       return;
     }
-    try {
-      await studyShareService.deleteFile(target, currentAdmin);
-      await studyShareService.updateReportStatus(report.id, 'resolved', currentAdmin);
-      await Promise.all([onRefreshData(), loadAdminData()]);
-      onNotify('Reported file deleted and report resolved.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to delete file.');
-    }
+    handleRequestDeleteFile(target, report.id);
   };
 
   const handleDismissReport = async (reportId: string) => {
@@ -205,6 +277,7 @@ export function AdminDashboard({
           {(
             [
               { id: 'overview', label: 'Overview' },
+              { id: 'files', label: `Files (${files.length})` },
               {
                 id: 'reports',
                 label: `Reports (${reports.filter((r) => r.status === 'pending').length})`,
@@ -345,6 +418,101 @@ export function AdminDashboard({
                     </p>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'files' && (
+            <div className="space-y-4">
+              <div className="relative max-w-md">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={fileSearch}
+                  onChange={(e) => setFileSearch(e.target.value)}
+                  placeholder="Filter files by name, uploader, or folder..."
+                  className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-3 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                {filteredAdminFiles.length === 0 ? (
+                  <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No matching files found.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                          <th className="py-3 pl-4 pr-3">File</th>
+                          <th className="hidden px-3 py-3 md:table-cell">Folder</th>
+                          <th className="hidden px-3 py-3 sm:table-cell">Uploader</th>
+                          <th className="hidden px-3 py-3 lg:table-cell">Size</th>
+                          <th className="hidden px-3 py-3 lg:table-cell">Uploaded</th>
+                          <th className="py-3 pl-3 pr-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {filteredAdminFiles.map((file) => (
+                          <tr
+                            key={file.id}
+                            className="transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                          >
+                            <td className="py-3 pl-4 pr-3">
+                              <div className="flex items-center gap-3">
+                                <FileTypeBadge extension={file.extension} />
+                                <div className="min-w-0">
+                                  <p className="max-w-[200px] truncate font-medium text-slate-900 xl:max-w-[280px] dark:text-white">
+                                    {file.name}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 sm:hidden">
+                                    {file.is_anonymous_upload
+                                      ? 'Anonymous'
+                                      : file.uploader_name}{' '}
+                                    · {formatBytes(file.file_size)}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="hidden px-3 py-3 text-xs text-slate-600 md:table-cell dark:text-slate-300">
+                              <span className="block max-w-[180px] truncate">
+                                {getFolderLabel(file.folder_id)}
+                              </span>
+                            </td>
+                            <td className="hidden px-3 py-3 text-xs sm:table-cell">
+                              {file.is_anonymous_upload ? (
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                  Anonymous
+                                </span>
+                              ) : (
+                                <span className="font-medium text-slate-700 dark:text-slate-200">
+                                  {file.uploader_name}
+                                </span>
+                              )}
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-3 text-xs text-slate-500 lg:table-cell dark:text-slate-400">
+                              {formatBytes(file.file_size)}
+                            </td>
+                            <td className="hidden whitespace-nowrap px-3 py-3 text-xs text-slate-500 lg:table-cell dark:text-slate-400">
+                              {formatRelativeDate(file.created_at)}
+                            </td>
+                            <td className="py-3 pl-3 pr-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleRequestDeleteFile(file)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-600 hover:text-white dark:bg-rose-950/50 dark:text-rose-400 dark:hover:bg-rose-600 dark:hover:text-white"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -579,6 +747,24 @@ export function AdminDashboard({
           )}
         </>
       )}
+
+      <ConfirmDeleteModal
+        file={deleteTarget?.file || null}
+        deleting={deletingFile}
+        error={deleteError}
+        contextLabel={
+          deleteTarget?.reportId
+            ? 'This reported file will be deleted and the report marked resolved.'
+            : 'Admin deletion removes this file for all students.'
+        }
+        onCancel={() => {
+          if (!deletingFile) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={handleConfirmDeleteFile}
+      />
     </div>
   );
 }

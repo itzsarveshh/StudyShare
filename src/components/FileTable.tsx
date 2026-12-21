@@ -39,7 +39,7 @@ export function FileTable({
   onReport,
   onSelectFolder,
 }: FileTableProps) {
-  const { profile, isAdmin } = useAuth();
+  const { profile, isAdmin, isAnonymous } = useAuth();
 
   const folderMap = new Map(folders.map((f) => [f.id, f]));
 
@@ -115,7 +115,14 @@ export function FileTable({
           <tbody>
             {files.map((file, idx) => {
               const canDelete =
-                isAdmin || (profile && file.uploader_id && file.uploader_id === profile.id);
+                isAdmin ||
+                Boolean(
+                  !isAnonymous &&
+                    profile &&
+                    !profile.is_banned &&
+                    file.uploader_id &&
+                    file.uploader_id === profile.id
+                );
               const previewable = isPreviewableExtension(file.extension);
 
               return (

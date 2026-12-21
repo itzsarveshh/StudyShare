@@ -13,6 +13,8 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthModal } from './components/AuthModal';
+import { ChatSpace } from './components/ChatSpace';
+import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { CreatorSection } from './components/CreatorSection';
 import { DemoBanner } from './components/DemoBanner';
 import { FilePreviewModal } from './components/FilePreviewModal';
@@ -47,6 +49,9 @@ export function App() {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [previewFile, setPreviewFile] = useState<StudyFile | null>(null);
   const [reportFile, setReportFile] = useState<StudyFile | null>(null);
+  const [deleteFileTarget, setDeleteFileTarget] = useState<StudyFile | null>(null);
+  const [deletingFile, setDeletingFile] = useState(false);
+  const [deleteFileError, setDeleteFileError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
@@ -216,15 +221,30 @@ export function App() {
     }
   };
 
-  const handleDeleteFile = async (file: StudyFile) => {
+  const handleDeleteFile = (file: StudyFile) => {
+    if (!profile) {
+      setAuthModalOpen(true);
+      return;
+    }
+    setDeleteFileError(null);
+    setDeleteFileTarget(file);
+  };
+
+  const handleConfirmDeleteFile = async (file: StudyFile) => {
     if (!profile) return;
-    if (!window.confirm(`Delete "${file.name}" permanently?`)) return;
+    setDeletingFile(true);
+    setDeleteFileError(null);
     try {
       await studyShareService.deleteFile(file, profile);
       setFiles((prev) => prev.filter((f) => f.id !== file.id));
-      notify(`Deleted ${file.name}`);
+      setDeleteFileTarget(null);
+      notify(`Deleted "${file.name}"`);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Delete failed.');
+      const msg = err instanceof Error ? err.message : 'Delete failed.';
+      setDeleteFileError(msg);
+      notify(msg);
+    } finally {
+      setDeletingFile(false);
     }
   };
 
@@ -307,7 +327,12 @@ export function App() {
           />
 
           <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-            {activeNav === 'creator' ? (
+            {activeNav === 'chat' ? (
+              <ChatSpace
+                onRequireAuth={() => setAuthModalOpen(true)}
+                onNotify={notify}
+              />
+            ) : activeNav === 'creator' ? (
               <CreatorSection onNotify={notify} />
             ) : activeNav === 'settings' ? (
               <SettingsView />
@@ -664,6 +689,19 @@ export function App() {
         file={reportFile}
         onClose={() => setReportFile(null)}
         onReported={() => notify('Report submitted for admin review.')}
+      />
+
+      <ConfirmDeleteModal
+        file={deleteFileTarget}
+        deleting={deletingFile}
+        error={deleteFileError}
+        onCancel={() => {
+          if (!deletingFile) {
+            setDeleteFileTarget(null);
+            setDeleteFileError(null);
+          }
+        }}
+        onConfirm={handleConfirmDeleteFile}
       />
 
       {/* Toast notification */}

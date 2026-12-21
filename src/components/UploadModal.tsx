@@ -3,22 +3,20 @@ import {
   CheckCircle2,
   FileUp,
   Loader2,
-  ShieldAlert,
+  Lock,
+  LogIn,
   UploadCloud,
   X,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import {
-  ANON_UPLOADS_PER_HOUR_LIMIT,
   formatBytes,
-  MAX_ANON_FILE_SIZE_BYTES,
   MAX_AUTH_FILE_SIZE_BYTES,
   validateUploadFile,
 } from '../lib/constants';
 import { studyShareService } from '../services/studyShareService';
 import type { Folder, StudyFile } from '../types';
-import { TurnstileWidget } from './TurnstileWidget';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -62,20 +60,80 @@ export function UploadModal({
   });
   const [description, setDescription] = useState('');
   const [dragActive, setDragActive] = useState(false);
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
+  // Guests / unauthenticated users must sign in or register to upload files.
+  if (!profile || isAnonymous) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="upload-auth-required-title"
+      >
+        <div className="ss-panel animate-fade-in relative w-full max-w-md rounded-2xl p-6 shadow-xl">
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            aria-label="Close modal"
+          >
+            <X className="h-5 w-5" />
+          </button>
+
+          <div className="mb-4 flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div>
+              <h2
+                id="upload-auth-required-title"
+                className="text-base font-bold text-slate-900 dark:text-white"
+              >
+                Sign In Required to Upload
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Registered student account required
+              </p>
+            </div>
+          </div>
+
+          <p className="mb-5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            Guests can browse, search, preview, and download all study materials without an account. To upload new notes or question papers, please sign in or create a free student account.
+          </p>
+
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              Keep Browsing
+            </button>
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="ss-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"
+            >
+              <LogIn className="h-4 w-4" />
+              Sign In / Register
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const subfolders = folders.filter((f) => f.parent_id === selectedRootId);
   const targetFolderId = selectedSubId || selectedRootId || rootFolders[0]?.id;
-  const maxLimit = isAnonymous ? MAX_ANON_FILE_SIZE_BYTES : MAX_AUTH_FILE_SIZE_BYTES;
 
   const handleFilePick = (file: File | undefined) => {
     if (!file) return;
     setError(null);
-    const check = validateUploadFile(file, isAnonymous);
+    const check = validateUploadFile(file, false);
     if (!check.valid) {
       setError(check.error || 'Invalid file.');
       setSelectedFile(null);
@@ -92,7 +150,7 @@ export function UploadModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile) {
+    if (!profile || profile.is_anonymous) {
       onRequireAuth();
       return;
     }
@@ -104,10 +162,6 @@ export function UploadModal({
       setError('Please choose a destination folder.');
       return;
     }
-    if (isAnonymous && !captchaToken) {
-      setError('Please complete the human verification check before uploading as a guest.');
-      return;
-    }
 
     setError(null);
     setUploading(true);
@@ -117,12 +171,10 @@ export function UploadModal({
         folderId: targetFolderId,
         description,
         profile,
-        captchaToken: captchaToken || undefined,
       });
       onUploaded(created);
       setSelectedFile(null);
       setDescription('');
-      setCaptchaToken(null);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
@@ -132,8 +184,12 @@ export function UploadModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-      <div className="animate-fade-in relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="ss-panel animate-fade-in relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
@@ -144,7 +200,7 @@ export function UploadModal({
                 Upload Study Material
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Max {formatBytes(maxLimit)} · PDF, DOC, PPT, JPG, PNG, TXT, ZIP
+                Max {formatBytes(MAX_AUTH_FILE_SIZE_BYTES)} · PDF, DOC, PPT, JPG, PNG, TXT, ZIP
               </p>
             </div>
           </div>
@@ -152,23 +208,11 @@ export function UploadModal({
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+            aria-label="Close upload modal"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
-
-        {isAnonymous && (
-          <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <p className="font-semibold">Guest Upload Restrictions</p>
-              <p className="mt-0.5">
-                Displayed as <strong>Anonymous</strong>. Limited to{' '}
-                {ANON_UPLOADS_PER_HOUR_LIMIT} uploads/hour and {formatBytes(MAX_ANON_FILE_SIZE_BYTES)} per file.
-              </p>
-            </div>
-          </div>
-        )}
 
         {error && (
           <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
@@ -214,7 +258,8 @@ export function UploadModal({
               <div className="flex flex-col items-center gap-1.5">
                 <UploadCloud className="h-8 w-8 text-indigo-500" />
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                  Drag &amp; drop your file here, or <span className="text-indigo-600 dark:text-indigo-400">browse</span>
+                  Drag &amp; drop your file here, or{' '}
+                  <span className="text-indigo-600 dark:text-indigo-400">browse</span>
                 </p>
                 <p className="text-xs text-slate-400">
                   Supports PDF, DOCX, PPTX, JPG/PNG, TXT, ZIP
@@ -282,8 +327,6 @@ export function UploadModal({
             />
           </div>
 
-          {isAnonymous && <TurnstileWidget onVerify={setCaptchaToken} />}
-
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
@@ -295,7 +338,7 @@ export function UploadModal({
             <button
               type="submit"
               disabled={uploading || !selectedFile}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
+              className="ss-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50"
             >
               {uploading && <Loader2 className="h-4 w-4 animate-spin" />}
               {uploading ? 'Uploading...' : 'Upload File'}

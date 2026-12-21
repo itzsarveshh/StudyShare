@@ -4,6 +4,7 @@ import {
   FolderOpen,
   HardDrive,
   LayoutDashboard,
+  MessageSquare,
   Palette,
   Settings,
   ShieldAlert,
@@ -57,12 +58,13 @@ export function Sidebar({
     { id: 'browse', label: 'All Folders', icon: FolderOpen },
     { id: 'recent', label: 'Recent Uploads', icon: Clock },
     { id: 'popular', label: 'Popular Downloads', icon: TrendingUp },
+    { id: 'chat', label: 'Chat Space', icon: MessageSquare },
     { id: 'creator', label: 'About Creator', icon: Sparkles },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   if (isAdmin) {
-    navItems.splice(4, 0, {
+    navItems.splice(5, 0, {
       id: 'admin',
       label: 'Admin Dashboard',
       icon: ShieldAlert,

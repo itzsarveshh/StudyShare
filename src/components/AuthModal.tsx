@@ -288,7 +288,7 @@ export function AuthModal({ isOpen, onClose, allowClose = true }: AuthModalProps
           Continue as Guest
         </button>
         <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
-          Guests can browse, download, and upload up to 3 files/hour (displayed as &ldquo;Anonymous&rdquo;).
+          Guests can browse, search, preview, download, and join Chat Space. Sign in to upload files.
         </p>
 
         {import.meta.env.DEV && (

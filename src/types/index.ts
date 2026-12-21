@@ -83,6 +83,7 @@ export type NavSection =
   | 'browse'
   | 'recent'
   | 'popular'
+  | 'chat'
   | 'admin'
   | 'creator'
   | 'settings';
@@ -97,4 +98,26 @@ export interface AdminStats {
   pendingReports: number;
   totalStorageBytes: number;
   storageQuotaBytes: number;
+}
+
+export type ChatSenderType = 'student' | 'admin' | 'guest';
+
+export interface ChatMessage {
+  id: string;
+  room: string;
+  user_id: string | null;
+  display_name: string;
+  sender_type: ChatSenderType;
+  content: string;
+  created_at: string;
+}
+
+export interface ChatMessageReport {
+  id: string;
+  message_id: string;
+  reporter_id: string | null;
+  reason: string;
+  status: ReportStatus;
+  reviewed_by: string | null;
+  created_at: string;
 }

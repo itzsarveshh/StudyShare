@@ -6,7 +6,6 @@ import {
   DEMO_REPORTS,
 } from '../data/demoData';
 import {
-  ANON_UPLOADS_PER_HOUR_LIMIT,
   STORAGE_QUOTA_BYTES,
   slugify,
   validateUploadFile,
@@ -15,6 +14,7 @@ import { isSupabaseConfigured, STORAGE_BUCKET, supabase } from '../lib/supabase'
 import type {
   ActivityLog,
   AdminStats,
+  ChatMessage,
   FileReport,
   Folder,
   Profile,
@@ -41,7 +41,6 @@ let demoProfiles: Profile[] = [...DEMO_PROFILES];
 let demoReports: FileReport[] = [...DEMO_REPORTS];
 let demoLogs: ActivityLog[] = [...DEMO_ACTIVITY_LOGS];
 const demoBlobUrls = new Map<string, string>();
-const demoRecentAnonTimestamps: number[] = [];
 
 export const studyShareService = {
   // ---------------- FOLDERS ----------------
@@ -201,31 +200,25 @@ export const studyShareService = {
     folderId: string;
     description: string;
     profile: Profile;
-    captchaToken?: string;
   }): Promise<StudyFile> {
     const { file, folderId, description, profile } = params;
-    const validation = validateUploadFile(file, profile.is_anonymous);
-    if (!validation.valid) {
-      throw new Error(validation.error || 'Invalid file.');
+
+    if (!profile || profile.is_anonymous) {
+      throw new Error(
+        'Registered student account required to upload files. Please sign in or register.'
+      );
     }
 
     if (profile.is_banned) {
       throw new Error('Your account is suspended from uploading files.');
     }
 
-    if (shouldUseDemoData() || !supabase) {
-      // Simulate anonymous rate limit in demo mode
-      if (profile.is_anonymous) {
-        const oneHourAgo = Date.now() - 3600_000;
-        const recent = demoRecentAnonTimestamps.filter((t) => t > oneHourAgo);
-        if (recent.length >= ANON_UPLOADS_PER_HOUR_LIMIT) {
-          throw new Error(
-            'Guest upload rate limit reached (max 3 files per hour). Sign in for higher limits.'
-          );
-        }
-        demoRecentAnonTimestamps.push(Date.now());
-      }
+    const validation = validateUploadFile(file, false);
+    if (!validation.valid) {
+      throw new Error(validation.error || 'Invalid file.');
+    }
 
+    if (shouldUseDemoData() || !supabase) {
       const id = `file-${Date.now()}`;
       const blobUrl = URL.createObjectURL(file);
       const storagePath = `${profile.id}/${Date.now()}_${file.name}`;
@@ -241,8 +234,8 @@ export const studyShareService = {
         extension: validation.extension,
         folder_id: folderId,
         uploader_id: profile.id,
-        uploader_name: profile.is_anonymous ? 'Anonymous' : profile.full_name,
-        is_anonymous_upload: profile.is_anonymous,
+        uploader_name: profile.full_name,
+        is_anonymous_upload: false,
         download_count: 0,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -359,34 +352,99 @@ export const studyShareService = {
   },
 
   async deleteFile(file: StudyFile, actor: Profile): Promise<void> {
+    if (!actor || actor.is_banned) {
+      throw new Error('Your account is not permitted to delete files.');
+    }
+
+    const isAdmin = actor.role === 'admin' && !actor.is_banned;
+    const isOwner = Boolean(
+      !actor.is_anonymous && file.uploader_id && file.uploader_id === actor.id
+    );
+
+    if (!isAdmin && !isOwner) {
+      throw new Error(
+        actor.is_anonymous
+          ? 'Guests cannot delete files.'
+          : 'Permission denied. You can only delete your own uploads.'
+      );
+    }
+
+    if (!file.storage_path || !file.storage_path.trim()) {
+      throw new Error('Cannot delete file: missing storage path.');
+    }
+
     if (shouldUseDemoData() || !supabase) {
-      if (actor.role !== 'admin' && file.uploader_id !== actor.id) {
-        throw new Error('You can only delete your own uploads.');
+      const localUrl = demoBlobUrls.get(file.storage_path);
+      if (localUrl) {
+        URL.revokeObjectURL(localUrl);
+        demoBlobUrls.delete(file.storage_path);
       }
       demoFiles = demoFiles.filter((f) => f.id !== file.id);
       demoReports = demoReports.filter((r) => r.file_id !== file.id);
+      demoLogs = [
+        {
+          id: `log-${Date.now()}`,
+          user_id: actor.id,
+          actor_name: actor.is_anonymous ? 'Anonymous' : actor.full_name,
+          action: 'deleted_file',
+          target_type: 'file',
+          target_id: file.id,
+          metadata: { file_name: file.name },
+          created_at: new Date().toISOString(),
+        },
+        ...demoLogs,
+      ];
       return;
     }
 
-    // Delete metadata first (enforces RLS: owner or admin), then remove from storage
-    const { error: dbError } = await supabase.from('files').delete().eq('id', file.id);
-    if (dbError) throw new Error(dbError.message);
+    // 1. Delete database metadata first with .select() so RLS denials cannot
+    //    silently return 0 deleted rows without touching Storage.
+    const { data: deletedRows, error: dbError } = await supabase
+      .from('files')
+      .delete()
+      .eq('id', file.id)
+      .select('id, storage_path');
 
-    const { error: storageError } = await supabase.storage
-      .from(STORAGE_BUCKET)
-      .remove([file.storage_path]);
-    if (storageError) {
-      console.warn('Storage cleanup warning:', storageError.message);
+    if (dbError) {
+      throw new Error(`Failed to delete file record: ${dbError.message}`);
     }
 
-    await supabase.from('activity_logs').insert({
+    if (!deletedRows || deletedRows.length === 0) {
+      throw new Error(
+        'Permission denied or file no longer exists. No changes were made.'
+      );
+    }
+
+    const targetStoragePath = String(deletedRows[0].storage_path || file.storage_path);
+
+    // 2. Delete the corresponding object from private Supabase Storage.
+    //    Surface errors explicitly instead of silently swallowing orphaned blobs.
+    const { error: storageError } = await supabase.storage
+      .from(STORAGE_BUCKET)
+      .remove([targetStoragePath]);
+
+    if (storageError) {
+      throw new Error(
+        `Database record removed, but storage cleanup failed for "${targetStoragePath}": ${storageError.message}`
+      );
+    }
+
+    // 3. Best-effort audit log entry (must not fail an already-completed delete)
+    const { error: logError } = await supabase.from('activity_logs').insert({
       user_id: actor.id,
-      actor_name: actor.full_name,
+      actor_name: actor.is_anonymous ? 'Anonymous' : actor.full_name,
       action: 'deleted_file',
       target_type: 'file',
       target_id: file.id,
-      metadata: { file_name: file.name },
+      metadata: {
+        file_name: file.name,
+        storage_path: targetStoragePath,
+        deleted_by_admin: isAdmin,
+      },
     });
+    if (logError) {
+      console.warn('Activity log warning after file delete:', logError.message);
+    }
   },
 
   // ---------------- REPORTS ----------------
@@ -604,8 +662,215 @@ export const studyShareService = {
       updated_at: data.updated_at ? String(data.updated_at) : new Date().toISOString(),
     };
   },
+
+  // ---------------- COMMUNITY CHAT SPACE (TEXT-ONLY) ----------------
+  async getChatMessages(): Promise<ChatMessage[]> {
+    if (shouldUseDemoData() || !supabase) {
+      return [...demoChatMessages].sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+    }
+
+    const { data, error } = await supabase
+      .from('chat_messages')
+      .select('id, room, user_id, display_name, sender_type, content, created_at')
+      .eq('room', 'general')
+      .order('created_at', { ascending: true })
+      .limit(150);
+
+    if (error) throw new Error(error.message);
+    return (data || []) as ChatMessage[];
+  },
+
+  async sendChatMessage(params: {
+    content: string;
+    displayName: string;
+    profile: Profile;
+  }): Promise<ChatMessage> {
+    const { content, displayName, profile } = params;
+
+    if (!profile || profile.is_banned) {
+      throw new Error('Your account is suspended from participating in chat.');
+    }
+
+    const cleanContent = content.replace(/\0/g, '').trim();
+    if (!cleanContent) {
+      throw new Error('Message cannot be empty.');
+    }
+    if (cleanContent.length > 1000) {
+      throw new Error('Message must be 1000 characters or fewer.');
+    }
+
+    const cleanName = profile.is_anonymous
+      ? displayName.replace(/\0/g, '').trim()
+      : (profile.full_name || 'Student').trim().slice(0, 40);
+
+    if (!cleanName) {
+      throw new Error('Please enter a display name before sending a message.');
+    }
+    if (cleanName.length > 40) {
+      throw new Error('Display name must be 40 characters or fewer.');
+    }
+
+    if (shouldUseDemoData() || !supabase) {
+      const now = Date.now();
+      const recent10s = demoChatTimestamps.filter((t) => t > now - 10_000);
+      if (recent10s.length >= 5) {
+        throw new Error('You are sending messages too quickly. Please wait a few seconds.');
+      }
+      demoChatTimestamps.push(now);
+
+      const msg: ChatMessage = {
+        id: `msg-${now}`,
+        room: 'general',
+        user_id: profile.id,
+        display_name: cleanName,
+        sender_type: profile.is_anonymous
+          ? 'guest'
+          : profile.role === 'admin'
+            ? 'admin'
+            : 'student',
+        content: cleanContent,
+        created_at: new Date(now).toISOString(),
+      };
+      demoChatMessages = [...demoChatMessages, msg];
+      return msg;
+    }
+
+    const { data, error } = await supabase
+      .from('chat_messages')
+      .insert({
+        room: 'general',
+        user_id: profile.id,
+        display_name: cleanName,
+        sender_type: profile.is_anonymous ? 'guest' : 'student', // trigger enforces real role server-side
+        content: cleanContent,
+      })
+      .select('id, room, user_id, display_name, sender_type, content, created_at')
+      .single();
+
+    if (error) throw new Error(error.message);
+    return data as ChatMessage;
+  },
+
+  async deleteChatMessage(messageId: string, actor: Profile): Promise<void> {
+    if (!actor || actor.is_banned || actor.role !== 'admin') {
+      throw new Error('Only authorized admins can delete chat messages.');
+    }
+
+    if (shouldUseDemoData() || !supabase) {
+      demoChatMessages = demoChatMessages.filter((m) => m.id !== messageId);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('chat_messages')
+      .delete()
+      .eq('id', messageId)
+      .select('id');
+
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) {
+      throw new Error('Permission denied or message not found.');
+    }
+  },
+
+  async reportChatMessage(params: {
+    messageId: string;
+    reason: string;
+    reporter: Profile;
+  }): Promise<void> {
+    const cleanReason = params.reason.trim();
+    if (!cleanReason) {
+      throw new Error('Please provide a reason for reporting this message.');
+    }
+
+    if (shouldUseDemoData() || !supabase) {
+      return;
+    }
+
+    const { error } = await supabase.from('chat_message_reports').insert({
+      message_id: params.messageId,
+      reporter_id: params.reporter.id,
+      reason: cleanReason.slice(0, 200),
+    });
+
+    if (error) throw new Error(error.message);
+  },
+
+  subscribeToChatMessages(handlers: {
+    onInsert: (msg: ChatMessage) => void;
+    onDelete: (id: string) => void;
+  }): () => void {
+    if (shouldUseDemoData() || !supabase) {
+      return () => {};
+    }
+
+    const channel = supabase
+      .channel('studyshare-general-chat')
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: 'room=eq.general',
+        },
+        (payload) => {
+          handlers.onInsert(payload.new as ChatMessage);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'DELETE',
+          schema: 'public',
+          table: 'chat_messages',
+        },
+        (payload) => {
+          const id = (payload.old as { id?: string })?.id;
+          if (id) handlers.onDelete(id);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase?.removeChannel(channel);
+    };
+  },
 };
 
 // In-memory demo fallback for Dev Preview mode only (no localStorage)
 let demoCreatorStudyStatus = 'Status not updated yet.';
 let demoCreatorStudyStatusUpdatedAt: string | null = null;
+const demoChatTimestamps: number[] = [];
+let demoChatMessages: ChatMessage[] = [
+  {
+    id: 'msg-demo-1',
+    room: 'general',
+    user_id: 'demo-admin-1',
+    display_name: 'Aarav Sharma (CR)',
+    sender_type: 'admin',
+    content:
+      'Welcome to StudyShare Chat Space! Use this room for quick study doubts, exam tips, and syllabus updates. Plain text only — no file attachments.',
+    created_at: new Date(Date.now() - 3600_000 * 3).toISOString(),
+  },
+  {
+    id: 'msg-demo-2',
+    room: 'general',
+    user_id: 'demo-student-1',
+    display_name: 'Priya Patel',
+    sender_type: 'student',
+    content: 'Has anyone started revising Unit 2 Matrices for Mathematics-I yet?',
+    created_at: new Date(Date.now() - 3600_000 * 1.5).toISOString(),
+  },
+  {
+    id: 'msg-demo-3',
+    room: 'general',
+    user_id: 'demo-guest-1',
+    display_name: 'CuriousVisitor',
+    sender_type: 'guest',
+    content: 'Just checked the solved examples PDF in Mathematics-I — super helpful!',
+    created_at: new Date(Date.now() - 600_000 * 4).toISOString(),
+  },
+];

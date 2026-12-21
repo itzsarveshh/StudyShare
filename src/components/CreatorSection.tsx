@@ -526,14 +526,14 @@ export function CreatorSection({
       </section>
 
       {/* Direct Connect Strip */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <a
           href={`mailto:${CREATOR_EMAIL}`}
           className="ss-panel group flex items-center justify-between rounded-2xl p-4 transition hover:border-sky-400/50"
         >
-          <div className="flex items-center gap-3.5">
+          <div className="flex min-w-0 items-center gap-3.5">
             <div
-              className="flex h-10 w-10 items-center justify-center rounded-xl border"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
               style={{
                 backgroundColor: 'var(--ss-accent-soft)',
                 borderColor: 'var(--ss-border)',
@@ -542,15 +542,58 @@ export function CreatorSection({
             >
               <Mail className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-mono-tech text-[10px] uppercase tracking-wider text-slate-400">
                 Contact · Sarvesh Pandey
               </p>
-              <p className="text-sm font-semibold text-white">{CREATOR_EMAIL}</p>
+              <p className="truncate text-sm font-semibold text-white">{CREATOR_EMAIL}</p>
             </div>
           </div>
           <ArrowUpRight
-            className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+            className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+            style={{ color: 'var(--ss-accent)' }}
+          />
+        </a>
+
+        <a
+          href="https://www.instagram.com/is_this_sarvesh/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ss-panel group flex items-center justify-between rounded-2xl p-4 transition hover:border-pink-400/50"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
+              style={{
+                backgroundColor: 'var(--ss-accent-soft)',
+                borderColor: 'var(--ss-border)',
+                color: 'var(--ss-accent)',
+              }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
+                aria-hidden="true"
+              >
+                <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+                <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+                <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <p className="font-mono-tech text-[10px] uppercase tracking-wider text-slate-400">
+                Instagram
+              </p>
+              <p className="truncate text-sm font-semibold text-white">@is_this_sarvesh</p>
+            </div>
+          </div>
+          <ArrowUpRight
+            className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
             style={{ color: 'var(--ss-accent)' }}
           />
         </a>
@@ -561,9 +604,9 @@ export function CreatorSection({
           rel="noopener noreferrer"
           className="ss-panel group flex items-center justify-between rounded-2xl p-4 transition hover:border-sky-400/50"
         >
-          <div className="flex items-center gap-3.5">
+          <div className="flex min-w-0 items-center gap-3.5">
             <div
-              className="flex h-10 w-10 items-center justify-center rounded-xl border"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
               style={{
                 backgroundColor: 'var(--ss-accent-soft)',
                 borderColor: 'var(--ss-border)',
@@ -572,15 +615,15 @@ export function CreatorSection({
             >
               <Code2 className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-mono-tech text-[10px] uppercase tracking-wider text-slate-400">
                 Source Repository
               </p>
-              <p className="text-sm font-semibold text-white">itzsarveshh/StudyShare</p>
+              <p className="truncate text-sm font-semibold text-white">itzsarveshh/StudyShare</p>
             </div>
           </div>
           <ArrowUpRight
-            className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+            className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
             style={{ color: 'var(--ss-accent)' }}
           />
         </a>
