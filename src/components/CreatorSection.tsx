@@ -1,25 +1,28 @@
 import {
+  AlertCircle,
   ArrowUpRight,
   BookOpen,
   Check,
+  CheckCircle2,
   Compass,
   Copy,
   Edit3,
   Code2,
   GraduationCap,
+  Loader2,
   Mail,
-  RotateCcw,
   Save,
   Sparkles,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { formatRelativeDate } from '../lib/constants';
+import { studyShareService } from '../services/studyShareService';
 
 const CREATOR_EMAIL = 'sarvesh22pandey@gmail.com';
 const GITHUB_URL = 'https://github.com/itzsarveshh/StudyShare';
-const STUDY_STATUS_KEY = 'studyshare_creator_study_status';
-const DEFAULT_STUDY_STATUS =
-  'Click Edit to add your current semester, branch, subjects, or ongoing focus.';
+const DEFAULT_STUDY_STATUS = 'Status not updated yet.';
 
 interface CreatorSectionProps {
   compact?: boolean;
@@ -32,12 +35,60 @@ export function CreatorSection({
   onOpenFull,
   onNotify,
 }: CreatorSectionProps) {
-  const [studyStatus, setStudyStatus] = useState<string>(() => {
-    return localStorage.getItem(STUDY_STATUS_KEY) || '';
-  });
+  const { profile } = useAuth();
+
+  // Only the exact authorized creator email with active admin role may see the editor.
+  // Backend RLS independently enforces this on every database UPDATE request.
+  const canEditStatus = Boolean(
+    profile &&
+      !profile.is_anonymous &&
+      !profile.is_banned &&
+      profile.role === 'admin' &&
+      profile.email?.toLowerCase() === CREATOR_EMAIL
+  );
+
+  const [studyStatus, setStudyStatus] = useState<string>(DEFAULT_STUDY_STATUS);
+  const [statusUpdatedAt, setStatusUpdatedAt] = useState<string | null>(null);
+  const [loadingStatus, setLoadingStatus] = useState<boolean>(!compact);
   const [isEditingStatus, setIsEditingStatus] = useState(false);
   const [draftStatus, setDraftStatus] = useState('');
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
+
+  useEffect(() => {
+    if (compact) return;
+    let active = true;
+    setLoadingStatus(true);
+    studyShareService
+      .getCreatorStudyStatus()
+      .then((res) => {
+        if (!active) return;
+        setStudyStatus(res.value || DEFAULT_STUDY_STATUS);
+        setStatusUpdatedAt(res.updated_at);
+      })
+      .catch(() => {
+        if (!active) return;
+        setStudyStatus(DEFAULT_STUDY_STATUS);
+      })
+      .finally(() => {
+        if (active) setLoadingStatus(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [compact]);
+
+  // Immediately close editor if account/role changes to unauthorized
+  useEffect(() => {
+    if (!canEditStatus && isEditingStatus) {
+      setIsEditingStatus(false);
+    }
+  }, [canEditStatus, isEditingStatus]);
 
   const handleCopyEmail = async () => {
     try {
@@ -51,28 +102,46 @@ export function CreatorSection({
   };
 
   const startEditing = () => {
-    setDraftStatus(studyStatus);
+    if (!canEditStatus) return;
+    setStatusFeedback(null);
+    setDraftStatus(studyStatus === DEFAULT_STUDY_STATUS ? '' : studyStatus);
     setIsEditingStatus(true);
   };
 
-  const saveStatus = () => {
+  const saveStatus = async () => {
+    if (!canEditStatus || !profile) return;
     const cleaned = draftStatus.trim();
-    setStudyStatus(cleaned);
-    if (cleaned) {
-      localStorage.setItem(STUDY_STATUS_KEY, cleaned);
-    } else {
-      localStorage.removeItem(STUDY_STATUS_KEY);
+    if (!cleaned) {
+      setStatusFeedback({
+        type: 'error',
+        message: 'Study status cannot be empty.',
+      });
+      return;
     }
-    setIsEditingStatus(false);
-    onNotify?.('Study status updated locally');
-  };
 
-  const resetStatus = () => {
-    setDraftStatus('');
-    setStudyStatus('');
-    localStorage.removeItem(STUDY_STATUS_KEY);
-    setIsEditingStatus(false);
-    onNotify?.('Study status cleared');
+    setSavingStatus(true);
+    setStatusFeedback(null);
+    try {
+      const updated = await studyShareService.updateCreatorStudyStatus(cleaned, profile);
+      setStudyStatus(updated.value);
+      setStatusUpdatedAt(updated.updated_at);
+      setIsEditingStatus(false);
+      setStatusFeedback({
+        type: 'success',
+        message: 'Study status saved for all visitors.',
+      });
+      onNotify?.('Study status updated');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to save study status. Please try again.';
+      setStatusFeedback({
+        type: 'error',
+        message: msg,
+      });
+      onNotify?.(msg);
+    } finally {
+      setSavingStatus(false);
+    }
   };
 
   if (compact) {
@@ -329,7 +398,7 @@ export function CreatorSection({
             </p>
           </div>
 
-          {/* Editable Current Study Status */}
+          {/* My Current Study Status (Shared via Supabase, Admin-only editing) */}
           <div className="ss-subcard rounded-2xl p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -348,7 +417,7 @@ export function CreatorSection({
                 </h2>
               </div>
 
-              {!isEditingStatus && (
+              {canEditStatus && !isEditingStatus && (
                 <button
                   type="button"
                   onClick={startEditing}
@@ -357,7 +426,7 @@ export function CreatorSection({
                     borderColor: 'var(--ss-border)',
                     color: 'var(--ss-accent)',
                   }}
-                  title="Edit your study status"
+                  title="Edit shared study status"
                 >
                   <Edit3 className="h-3 w-3" />
                   Edit
@@ -365,31 +434,49 @@ export function CreatorSection({
               )}
             </div>
 
-            {isEditingStatus ? (
+            {statusFeedback && (
+              <div
+                role="status"
+                className={`mb-2.5 flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium ${
+                  statusFeedback.type === 'success'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {statusFeedback.type === 'success' ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{statusFeedback.message}</span>
+              </div>
+            )}
+
+            {canEditStatus && isEditingStatus ? (
               <div className="space-y-2.5">
                 <textarea
                   rows={3}
-                  maxLength={280}
+                  maxLength={500}
                   value={draftStatus}
                   onChange={(e) => setDraftStatus(e.target.value)}
+                  disabled={savingStatus}
                   placeholder="Write your current semester, subjects, or learning focus..."
-                  className="w-full rounded-xl border bg-black/30 px-3 py-2 text-xs text-white outline-none focus:border-sky-400"
+                  className="w-full rounded-xl border bg-black/30 px-3 py-2 text-xs text-white outline-none focus:border-sky-400 disabled:opacity-60"
                   style={{ borderColor: 'var(--ss-border-strong)' }}
                 />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={resetStatus}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-400"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    Clear
-                  </button>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-tech text-[10px] text-slate-400">
+                    {draftStatus.trim().length}/500
+                  </span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setIsEditingStatus(false)}
-                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium text-slate-300"
+                      disabled={savingStatus}
+                      onClick={() => {
+                        setIsEditingStatus(false);
+                        setStatusFeedback(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium text-slate-300 disabled:opacity-60"
                       style={{ borderColor: 'var(--ss-border)' }}
                     >
                       <X className="h-3 w-3" />
@@ -397,27 +484,41 @@ export function CreatorSection({
                     </button>
                     <button
                       type="button"
+                      disabled={savingStatus}
                       onClick={saveStatus}
-                      className="ss-btn-primary inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold"
+                      className="ss-btn-primary inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60"
                     >
-                      <Save className="h-3 w-3" />
-                      Save
+                      {savingStatus ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Save className="h-3 w-3" />
+                      )}
+                      {savingStatus ? 'Saving...' : 'Save'}
                     </button>
                   </div>
                 </div>
               </div>
+            ) : loadingStatus ? (
+              <div className="space-y-2 py-1">
+                <div className="h-3 w-5/6 animate-pulse rounded bg-white/10" />
+                <div className="h-3 w-2/3 animate-pulse rounded bg-white/10" />
+              </div>
             ) : (
               <div className="space-y-2">
                 <p
-                  className={`text-xs leading-relaxed ${
-                    studyStatus ? 'text-slate-200' : 'italic text-slate-400'
+                  className={`whitespace-pre-wrap text-xs leading-relaxed ${
+                    studyStatus !== DEFAULT_STUDY_STATUS
+                      ? 'text-slate-200'
+                      : 'italic text-slate-400'
                   }`}
                 >
-                  {studyStatus || DEFAULT_STUDY_STATUS}
+                  {studyStatus}
                 </p>
-                <p className="font-mono-tech text-[10px] text-slate-500">
-                  Editable · saved in your browser
-                </p>
+                {statusUpdatedAt && (
+                  <p className="font-mono-tech text-[10px] text-slate-400">
+                    Updated {formatRelativeDate(statusUpdatedAt)}
+                  </p>
+                )}
               </div>
             )}
           </div>

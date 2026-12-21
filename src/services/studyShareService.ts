@@ -535,4 +535,77 @@ export const studyShareService = {
     if (error) throw new Error(error.message);
     return (data || []) as ActivityLog[];
   },
+
+  // ---------------- CREATOR STUDY STATUS ----------------
+  async getCreatorStudyStatus(): Promise<{ value: string; updated_at: string | null }> {
+    if (shouldUseDemoData() || !supabase) {
+      return { value: demoCreatorStudyStatus, updated_at: demoCreatorStudyStatusUpdatedAt };
+    }
+
+    const { data, error } = await supabase
+      .from('site_settings')
+      .select('value, updated_at')
+      .eq('key', 'creator_study_status')
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    if (!data) {
+      return { value: 'Status not updated yet.', updated_at: null };
+    }
+    return {
+      value: String(data.value || '').trim() || 'Status not updated yet.',
+      updated_at: data.updated_at ? String(data.updated_at) : null,
+    };
+  },
+
+  async updateCreatorStudyStatus(
+    newValue: string,
+    actor: Profile | null
+  ): Promise<{ value: string; updated_at: string | null }> {
+    const cleaned = newValue.trim();
+    if (!cleaned) {
+      throw new Error('Study status cannot be empty.');
+    }
+    if (cleaned.length > 500) {
+      throw new Error('Study status must be 500 characters or fewer.');
+    }
+
+    const isAuthorized = Boolean(
+      actor &&
+        !actor.is_anonymous &&
+        !actor.is_banned &&
+        actor.role === 'admin' &&
+        actor.email?.toLowerCase() === 'sarvesh22pandey@gmail.com'
+    );
+
+    if (!isAuthorized) {
+      throw new Error('Only the authorized creator admin can update this status.');
+    }
+
+    if (shouldUseDemoData() || !supabase) {
+      demoCreatorStudyStatus = cleaned;
+      demoCreatorStudyStatusUpdatedAt = new Date().toISOString();
+      return { value: demoCreatorStudyStatus, updated_at: demoCreatorStudyStatusUpdatedAt };
+    }
+
+    const { data, error } = await supabase
+      .from('site_settings')
+      .update({ value: cleaned })
+      .eq('key', 'creator_study_status')
+      .select('value, updated_at')
+      .single();
+
+    if (error) {
+      throw new Error(error.message || 'Unable to update study status.');
+    }
+
+    return {
+      value: String(data.value || cleaned),
+      updated_at: data.updated_at ? String(data.updated_at) : new Date().toISOString(),
+    };
+  },
 };
+
+// In-memory demo fallback for Dev Preview mode only (no localStorage)
+let demoCreatorStudyStatus = 'Status not updated yet.';
+let demoCreatorStudyStatusUpdatedAt: string | null = null;
