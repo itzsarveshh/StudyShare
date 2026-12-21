@@ -4,9 +4,10 @@ import {
   FolderOpen,
   HardDrive,
   LayoutDashboard,
-  Moon,
+  Palette,
+  Settings,
   ShieldAlert,
-  Sun,
+  Sparkles,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -39,22 +40,29 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const { isAdmin } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { cycleTheme, activeThemeMeta } = useTheme();
 
   const storagePercent = Math.min(
     100,
     Math.round((totalStorageBytes / STORAGE_QUOTA_BYTES) * 100)
   );
 
-  const navItems: { id: NavSection; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
+  const navItems: {
+    id: NavSection;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+  }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'browse', label: 'All Folders', icon: FolderOpen },
     { id: 'recent', label: 'Recent Uploads', icon: Clock },
     { id: 'popular', label: 'Popular Downloads', icon: TrendingUp },
+    { id: 'creator', label: 'About Creator', icon: Sparkles },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   if (isAdmin) {
-    navItems.push({
+    navItems.splice(4, 0, {
       id: 'admin',
       label: 'Admin Dashboard',
       icon: ShieldAlert,
@@ -63,9 +71,18 @@ export function Sidebar({
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div
+      className="flex h-full flex-col border-r backdrop-blur-xl"
+      style={{
+        backgroundColor: 'var(--ss-header)',
+        borderColor: 'var(--ss-border)',
+      }}
+    >
       {/* Brand */}
-      <div className="flex h-16 items-center justify-between border-b border-slate-100 px-5 dark:border-slate-800">
+      <div
+        className="flex h-16 items-center justify-between border-b px-5"
+        style={{ borderColor: 'var(--ss-border)' }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -75,15 +92,26 @@ export function Sidebar({
           }}
           className="flex items-center gap-2.5 text-left"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+          <div
+            className="flex h-9 w-9 items-center justify-center rounded-xl border"
+            style={{
+              background: 'linear-gradient(135deg, var(--ss-accent), var(--ss-accent-2))',
+              borderColor: 'rgba(255,255,255,0.2)',
+              color: 'var(--ss-accent-text)',
+              boxShadow: '0 0 20px -6px var(--ss-accent-glow)',
+            }}
+          >
             <BookOpen className="h-5 w-5" />
           </div>
-          <div>
-            <span className="block text-base font-bold tracking-tight text-slate-900 dark:text-white">
+          <div className="min-w-0">
+            <span className="font-display block text-base font-bold leading-tight tracking-tight text-white">
               StudyShare
             </span>
-            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Class Drive
+            <span
+              className="mt-0.5 block truncate text-[10.5px] italic tracking-[0.01em]"
+              style={{ color: 'var(--ss-accent)' }}
+            >
+              Created by Sarvesh Pandey
             </span>
           </div>
         </button>
@@ -91,7 +119,7 @@ export function Sidebar({
         <button
           type="button"
           onClick={onCloseMobile}
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800"
+          className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 lg:hidden"
           aria-label="Close sidebar"
         >
           <X className="h-5 w-5" />
@@ -103,26 +131,36 @@ export function Sidebar({
         <nav className="space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeNav === item.id && !(item.id === 'browse' && selectedFolderId);
+            const isActive =
+              activeNav === item.id && !(item.id === 'browse' && selectedFolderId);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
                   onSelectNav(item.id);
-                  if (item.id !== 'browse') onSelectFolder(null);
-                  else onSelectFolder(null);
+                  onSelectFolder(null);
                   onCloseMobile();
                 }}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                className="flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-sm font-medium transition-all"
+                style={
                   isActive
-                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100'
-                }`}
+                    ? {
+                        backgroundColor: 'var(--ss-accent-soft)',
+                        borderColor: 'var(--ss-border-strong)',
+                        color: 'var(--ss-accent)',
+                        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)',
+                      }
+                    : {
+                        backgroundColor: 'transparent',
+                        borderColor: 'transparent',
+                        color: 'var(--ss-text-secondary)',
+                      }
+                }
               >
                 <span className="flex items-center gap-3">
                   <Icon className="h-4 w-4 shrink-0" />
-                  {item.label}
+                  <span className={isActive ? 'text-white' : ''}>{item.label}</span>
                 </span>
                 {item.badge !== undefined && (
                   <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-semibold text-white">
@@ -136,7 +174,7 @@ export function Sidebar({
 
         {/* Quick Subject Folders */}
         <div className="mt-6">
-          <div className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="font-mono-tech mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
             Subjects &amp; Folders
           </div>
           <div className="space-y-0.5">
@@ -151,13 +189,26 @@ export function Sidebar({
                     onSelectFolder(folder.id);
                     onCloseMobile();
                   }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+                  className="flex w-full items-center gap-2.5 rounded-lg border px-3 py-1.5 text-left text-xs font-medium transition hover:bg-white/5 hover:text-white"
+                  style={
                     isSelected
-                      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
-                  }`}
+                      ? {
+                          backgroundColor: 'var(--ss-accent-soft)',
+                          borderColor: 'var(--ss-border)',
+                          color: 'var(--ss-accent)',
+                        }
+                      : {
+                          borderColor: 'transparent',
+                          color: 'var(--ss-text-secondary)',
+                        }
+                  }
                 >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <FolderOpen
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{
+                      color: isSelected ? 'var(--ss-accent)' : 'var(--ss-text-muted)',
+                    }}
+                  />
                   <span className="truncate">{folder.name}</span>
                 </button>
               );
@@ -166,40 +217,53 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Footer: Storage + Theme */}
-      <div className="border-t border-slate-100 p-4 dark:border-slate-800">
-        <div className="mb-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
+      {/* Footer: Storage + Theme Quick Switch */}
+      <div
+        className="border-t p-3.5"
+        style={{ borderColor: 'var(--ss-border)' }}
+      >
+        <div className="ss-subcard mb-2.5 rounded-xl p-3">
           <div className="mb-1.5 flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
-              <HardDrive className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span className="flex items-center gap-1.5 font-medium text-slate-200">
+              <HardDrive className="h-3.5 w-3.5" style={{ color: 'var(--ss-accent)' }} />
               Class Storage
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="font-mono-tech text-[11px] text-slate-400">
               {storagePercent}%
             </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full rounded-full bg-indigo-600 transition-all duration-300"
-              style={{ width: `${Math.max(2, storagePercent)}%` }}
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.max(2, storagePercent)}%`,
+                background: 'linear-gradient(90deg, var(--ss-accent), var(--ss-accent-2))',
+              }}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-            {formatBytes(totalStorageBytes)} of {formatBytes(STORAGE_QUOTA_BYTES)} used
+          <p className="font-mono-tech mt-1.5 text-[10px] text-slate-400">
+            {formatBytes(totalStorageBytes)} / {formatBytes(STORAGE_QUOTA_BYTES)}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={toggleTheme}
-          className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          onClick={cycleTheme}
+          className="ss-subcard flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-sky-400/50"
+          title="Click to cycle themes, or open Settings for visual previews"
         >
           <span className="flex items-center gap-2">
-            {theme === 'dark' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-            {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
+            <Palette className="h-3.5 w-3.5" style={{ color: 'var(--ss-accent)' }} />
+            <span className="truncate">{activeThemeMeta.name}</span>
           </span>
-          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-            Switch
+          <span
+            className="font-mono-tech rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase"
+            style={{
+              backgroundColor: 'var(--ss-accent-soft)',
+              color: 'var(--ss-accent)',
+            }}
+          >
+            Cycle
           </span>
         </button>
       </div>
@@ -208,19 +272,17 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop sidebar */}
       <aside className="hidden w-64 shrink-0 lg:sticky lg:top-0 lg:block lg:h-screen">
         {sidebarContent}
       </aside>
 
-      {/* Mobile drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/65 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
-          <div className="relative z-10 w-64 max-w-[80vw]">{sidebarContent}</div>
+          <div className="relative z-10 w-64 max-w-[82vw]">{sidebarContent}</div>
         </div>
       )}
     </>

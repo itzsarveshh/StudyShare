@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ChevronRight,
   Clock,
+  Download,
+  FileText,
   Filter,
   FolderOpen,
   Sparkles,
@@ -11,12 +13,14 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthModal } from './components/AuthModal';
+import { CreatorSection } from './components/CreatorSection';
 import { DemoBanner } from './components/DemoBanner';
 import { FilePreviewModal } from './components/FilePreviewModal';
 import { FileTable } from './components/FileTable';
 import { FolderGrid } from './components/FolderGrid';
 import { Header } from './components/Header';
 import { ReportModal } from './components/ReportModal';
+import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { UploadModal } from './components/UploadModal';
 import { useAuth } from './context/AuthContext';
@@ -25,7 +29,7 @@ import { studyShareService } from './services/studyShareService';
 import type { FileSortBy, Folder, NavSection, StudyFile } from './types';
 
 export function App() {
-  const { profile, loading: authLoading, isAnonymous, isAdmin } = useAuth();
+  const { profile, loading: authLoading, isAnonymous, isAdmin, isDevPreview } = useAuth();
 
   const [activeNav, setActiveNav] = useState<NavSection>('dashboard');
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
@@ -53,7 +57,8 @@ export function App() {
   }, []);
 
   const loadData = useCallback(async () => {
-    if (isSupabaseConfigured && !profile) {
+    const inDevPreview = import.meta.env.DEV && isDevPreview;
+    if (isSupabaseConfigured && !inDevPreview && !profile) {
       setDataLoading(false);
       return;
     }
@@ -76,13 +81,17 @@ export function App() {
     } finally {
       setDataLoading(false);
     }
-  }, [profile, notify]);
+  }, [profile, isDevPreview, notify]);
 
   useEffect(() => {
     if (!authLoading) {
       loadData();
     }
   }, [authLoading, loadData]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeNav]);
 
   const rootFolders = useMemo(
     () => folders.filter((f) => !f.parent_id),
@@ -115,10 +124,14 @@ export function App() {
     [files]
   );
 
+  const totalDownloads = useMemo(
+    () => files.reduce((sum, f) => sum + f.download_count, 0),
+    [files]
+  );
+
   const filteredFiles = useMemo(() => {
     let list = [...files];
 
-    // Folder scope
     if (activeNav === 'browse' && selectedFolderId) {
       const subIds = new Set(
         folders.filter((f) => f.parent_id === selectedFolderId).map((f) => f.id)
@@ -128,7 +141,6 @@ export function App() {
       );
     }
 
-    // Search query
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       list = list.filter(
@@ -139,7 +151,6 @@ export function App() {
       );
     }
 
-    // Type filter
     if (typeFilter !== 'all') {
       list = list.filter((f) => {
         const ext = f.extension.toLowerCase();
@@ -150,7 +161,6 @@ export function App() {
       });
     }
 
-    // Sort
     if (activeNav === 'popular' || sortBy === 'popular') {
       list.sort((a, b) => b.download_count - a.download_count);
     } else if (sortBy === 'oldest') {
@@ -260,158 +270,61 @@ export function App() {
   };
 
   const showSearchResults = searchQuery.trim().length > 0 && activeNav === 'dashboard';
-
-  // Require login or guest session in live Supabase mode
-  const mustAuthenticate = isSupabaseConfigured && !authLoading && !profile;
+  const mustAuthenticate =
+    isSupabaseConfigured && !authLoading && !profile && !(import.meta.env.DEV && isDevPreview);
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <Sidebar
-        activeNav={activeNav}
-        onSelectNav={setActiveNav}
-        rootFolders={rootFolders}
-        selectedFolderId={selectedFolderId}
-        onSelectFolder={setSelectedFolderId}
-        totalStorageBytes={totalStorageBytes}
-        pendingReportsCount={pendingReportsCount}
-        mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
-      />
+    <div className="relative flex min-h-screen" style={{ color: 'var(--ss-text)' }}>
+      {/* Layered Futuristic Ambient Backdrop */}
+      <div className="ss-backdrop" aria-hidden="true" />
+      <div className="ss-grid-overlay" aria-hidden="true" />
+      <div className="ss-top-beam" aria-hidden="true" />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <DemoBanner />
-        <Header
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onOpenUpload={() => {
-            if (!profile) setAuthModalOpen(true);
-            else setUploadModalOpen(true);
-          }}
-          onOpenAuth={() => setAuthModalOpen(true)}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+      <div className="relative z-10 flex min-h-screen w-full">
+        <Sidebar
+          activeNav={activeNav}
+          onSelectNav={setActiveNav}
+          rootFolders={rootFolders}
+          selectedFolderId={selectedFolderId}
+          onSelectFolder={setSelectedFolderId}
+          totalStorageBytes={totalStorageBytes}
+          pendingReportsCount={pendingReportsCount}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
         />
 
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          {activeNav === 'admin' && isAdmin ? (
-            <AdminDashboard
-              folders={folders}
-              files={files}
-              onRefreshData={loadData}
-              onNotify={notify}
-            />
-          ) : showSearchResults ? (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <DemoBanner />
+          <Header
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onOpenUpload={() => {
+              if (!profile) setAuthModalOpen(true);
+              else setUploadModalOpen(true);
+            }}
+            onOpenAuth={() => setAuthModalOpen(true)}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          />
+
+          <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+            {activeNav === 'creator' ? (
+              <CreatorSection onNotify={notify} />
+            ) : activeNav === 'settings' ? (
+              <SettingsView />
+            ) : activeNav === 'admin' && isAdmin ? (
+              <AdminDashboard
+                folders={folders}
+                files={files}
+                onRefreshData={loadData}
+                onNotify={notify}
+              />
+            ) : showSearchResults ? (
+              <div className="animate-fade-in space-y-4">
+                <h1 className="text-lg font-bold text-white">
                   Search results for &ldquo;{searchQuery}&rdquo; ({filteredFiles.length})
                 </h1>
-              </div>
-              <FileTable
-                files={filteredFiles}
-                folders={folders}
-                loading={dataLoading}
-                onPreview={setPreviewFile}
-                onDownload={handleDownload}
-                onDelete={handleDeleteFile}
-                onReport={setReportFile}
-                onSelectFolder={handleOpenFolder}
-              />
-            </div>
-          ) : activeNav === 'dashboard' ? (
-            <div className="space-y-8">
-              {/* Welcome Header */}
-              <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs sm:flex-row sm:items-center dark:border-slate-800 dark:bg-slate-900">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                    <Sparkles className="h-3 w-3" />
-                    Class Repository
-                  </div>
-                  <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-                    {profile
-                      ? isAnonymous
-                        ? 'Welcome, Guest'
-                        : `Welcome back, ${profile.full_name.split(' ')[0]}`
-                      : 'Welcome to StudyShare'}
-                  </h1>
-                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                    Browse subject folders, download lecture notes, and share resources with your classmates.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveNav('browse');
-                      setSelectedFolderId(null);
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                  >
-                    <FolderOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    Browse All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!profile) setAuthModalOpen(true);
-                      else setUploadModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700"
-                  >
-                    <Upload className="h-4 w-4" />
-                    Upload Material
-                  </button>
-                </div>
-              </div>
-
-              {/* Subject Folders */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                    Subject Folders
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveNav('browse');
-                      setSelectedFolderId(null);
-                    }}
-                    className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                  >
-                    View all
-                  </button>
-                </div>
-                <FolderGrid
-                  folders={rootFolders}
-                  allFolders={folders}
-                  files={files}
-                  loading={dataLoading}
-                  onOpenFolder={handleOpenFolder}
-                  onCreateFolder={handleCreateFolderInline}
-                  onRenameFolder={handleRenameFolderInline}
-                  onDeleteFolder={handleDeleteFolderInline}
-                />
-              </section>
-
-              {/* Recently Uploaded */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Recently Uploaded
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveNav('recent')}
-                    className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                  >
-                    See all recent
-                  </button>
-                </div>
                 <FileTable
-                  files={recentFiles}
+                  files={filteredFiles}
                   folders={folders}
                   loading={dataLoading}
                   onPreview={setPreviewFile}
@@ -420,158 +333,299 @@ export function App() {
                   onReport={setReportFile}
                   onSelectFolder={handleOpenFolder}
                 />
-              </section>
-
-              {/* Popular Downloads */}
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <TrendingUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Popular Downloads
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveNav('popular')}
-                    className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                  >
-                    See leaderboard
-                  </button>
-                </div>
-                <FileTable
-                  files={popularFiles}
-                  folders={folders}
-                  loading={dataLoading}
-                  onPreview={setPreviewFile}
-                  onDownload={handleDownload}
-                  onDelete={handleDeleteFile}
-                  onReport={setReportFile}
-                  onSelectFolder={handleOpenFolder}
-                />
-              </section>
-            </div>
-          ) : (
-            /* Browse / Recent / Popular View */
-            <div className="space-y-5">
-              {/* Breadcrumb + Title */}
-              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                <div className="space-y-1">
-                  {activeNav === 'browse' && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedFolderId(null)}
-                        className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400"
+              </div>
+            ) : activeNav === 'dashboard' ? (
+              <div className="animate-fade-in space-y-8">
+                {/* Redesigned Hero Panel */}
+                <section className="ss-panel ss-panel-corners overflow-hidden rounded-2xl p-6 sm:p-7">
+                  <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+                    <div className="space-y-2.5">
+                      <div
+                        className="font-mono-tech inline-flex items-center gap-2 rounded-full border px-3 py-0.5 text-[10px] font-semibold uppercase tracking-[0.2em]"
+                        style={{
+                          backgroundColor: 'var(--ss-accent-soft)',
+                          borderColor: 'var(--ss-border-strong)',
+                          color: 'var(--ss-accent)',
+                        }}
                       >
-                        All Folders
-                      </button>
-                      {parentFolder && (
-                        <>
-                          <ChevronRight className="h-3.5 w-3.5" />
-                          <button
-                            type="button"
-                            onClick={() => setSelectedFolderId(parentFolder.id)}
-                            className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400"
-                          >
-                            {parentFolder.name}
-                          </button>
-                        </>
-                      )}
-                      {currentFolder && (
-                        <>
-                          <ChevronRight className="h-3.5 w-3.5" />
-                          <span className="font-semibold text-slate-900 dark:text-white">
-                            {currentFolder.name}
-                          </span>
-                        </>
-                      )}
+                        <Sparkles className="h-3 w-3" />
+                        StudyShare · Class Repository
+                      </div>
+                      <h1 className="bg-gradient-to-r from-white via-sky-100 to-cyan-300 bg-clip-text text-2xl font-bold tracking-tight text-transparent sm:text-3xl">
+                        {profile
+                          ? isAnonymous
+                            ? 'Welcome, Guest'
+                            : `Welcome back, ${profile.full_name.split(' ')[0]}`
+                          : 'Welcome to StudyShare'}
+                      </h1>
+                      <p
+                        className="max-w-2xl text-sm"
+                        style={{ color: 'var(--ss-text-secondary)' }}
+                      >
+                        Browse organized subject folders, preview lecture notes, and share academic resources securely with your classmates.
+                      </p>
+
+                      {/* Live Telemetry Pills */}
+                      <div className="font-mono-tech flex flex-wrap items-center gap-2.5 pt-2 text-[11px]">
+                        <span className="ss-subcard inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-slate-200">
+                          <FolderOpen className="h-3.5 w-3.5" style={{ color: 'var(--ss-accent)' }} />
+                          {rootFolders.length} Subjects
+                        </span>
+                        <span className="ss-subcard inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-slate-200">
+                          <FileText className="h-3.5 w-3.5" style={{ color: 'var(--ss-accent-2)' }} />
+                          {files.length} Files
+                        </span>
+                        <span className="ss-subcard inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-slate-200">
+                          <Download className="h-3.5 w-3.5" style={{ color: 'var(--ss-accent)' }} />
+                          {totalDownloads} Downloads
+                        </span>
+                      </div>
                     </div>
-                  )}
 
-                  <div className="flex items-center gap-2">
-                    {activeNav === 'browse' && currentFolder && (
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <button
                         type="button"
-                        onClick={() => setSelectedFolderId(currentFolder.parent_id)}
-                        className="rounded-lg p-1 text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800"
-                        title="Back"
+                        onClick={() => {
+                          setActiveNav('browse');
+                          setSelectedFolderId(null);
+                        }}
+                        className="ss-subcard inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white transition hover:border-sky-400/50"
                       >
-                        <ArrowLeft className="h-4 w-4" />
+                        <FolderOpen className="h-4 w-4" style={{ color: 'var(--ss-accent)' }} />
+                        Browse All
                       </button>
-                    )}
-                    <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                      {activeNav === 'recent'
-                        ? 'Recent Uploads'
-                        : activeNav === 'popular'
-                          ? 'Popular Downloads'
-                          : currentFolder
-                            ? currentFolder.name
-                            : 'All Subject Folders'}
-                    </h1>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!profile) setAuthModalOpen(true);
+                          else setUploadModalOpen(true);
+                        }}
+                        className="ss-btn-primary ss-btn-shine inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
+                      >
+                        <Upload className="h-4 w-4" />
+                        Upload Material
+                      </button>
+                    </div>
                   </div>
-                </div>
+                </section>
 
-                {/* Filters */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900">
-                    <Filter className="h-3.5 w-3.5 text-slate-400" />
-                    <select
-                      value={typeFilter}
-                      onChange={(e) => setTypeFilter(e.target.value)}
-                      className="bg-transparent font-medium text-slate-700 outline-none dark:text-slate-200"
+                {/* Subject Folders */}
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-white">Subject Folders</h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveNav('browse');
+                        setSelectedFolderId(null);
+                      }}
+                      className="text-xs font-semibold hover:underline"
+                      style={{ color: 'var(--ss-accent)' }}
                     >
-                      <option value="all">All Types</option>
-                      <option value="pdf">PDF</option>
-                      <option value="doc">DOC / DOCX</option>
-                      <option value="ppt">PPT / PPTX</option>
-                      <option value="img">JPG / PNG</option>
-                      <option value="txt">TXT</option>
-                      <option value="zip">ZIP</option>
+                      View all
+                    </button>
+                  </div>
+                  <FolderGrid
+                    folders={rootFolders}
+                    allFolders={folders}
+                    files={files}
+                    loading={dataLoading}
+                    onOpenFolder={handleOpenFolder}
+                    onCreateFolder={handleCreateFolderInline}
+                    onRenameFolder={handleRenameFolderInline}
+                    onDeleteFolder={handleDeleteFolderInline}
+                  />
+                </section>
+
+                {/* Recently Uploaded */}
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4" style={{ color: 'var(--ss-accent)' }} />
+                      <h2 className="text-base font-bold text-white">Recently Uploaded</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveNav('recent')}
+                      className="text-xs font-semibold hover:underline"
+                      style={{ color: 'var(--ss-accent)' }}
+                    >
+                      See all recent
+                    </button>
+                  </div>
+                  <FileTable
+                    files={recentFiles}
+                    folders={folders}
+                    loading={dataLoading}
+                    onPreview={setPreviewFile}
+                    onDownload={handleDownload}
+                    onDelete={handleDeleteFile}
+                    onReport={setReportFile}
+                    onSelectFolder={handleOpenFolder}
+                  />
+                </section>
+
+                {/* Popular Downloads */}
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4 text-emerald-400" />
+                      <h2 className="text-base font-bold text-white">Popular Downloads</h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveNav('popular')}
+                      className="text-xs font-semibold hover:underline"
+                      style={{ color: 'var(--ss-accent)' }}
+                    >
+                      See leaderboard
+                    </button>
+                  </div>
+                  <FileTable
+                    files={popularFiles}
+                    folders={folders}
+                    loading={dataLoading}
+                    onPreview={setPreviewFile}
+                    onDownload={handleDownload}
+                    onDelete={handleDeleteFile}
+                    onReport={setReportFile}
+                    onSelectFolder={handleOpenFolder}
+                  />
+                </section>
+
+                {/* Creator Spotlight Card */}
+                <CreatorSection
+                  compact
+                  onOpenFull={() => setActiveNav('creator')}
+                  onNotify={notify}
+                />
+              </div>
+            ) : (
+              /* Browse / Recent / Popular View */
+              <div className="animate-fade-in space-y-5">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div className="space-y-1">
+                    {activeNav === 'browse' && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFolderId(null)}
+                          className="font-medium transition hover:text-white"
+                        >
+                          All Folders
+                        </button>
+                        {parentFolder && (
+                          <>
+                            <ChevronRight className="h-3.5 w-3.5" />
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFolderId(parentFolder.id)}
+                              className="font-medium transition hover:text-white"
+                            >
+                              {parentFolder.name}
+                            </button>
+                          </>
+                        )}
+                        {currentFolder && (
+                          <>
+                            <ChevronRight className="h-3.5 w-3.5" />
+                            <span className="font-semibold text-white">
+                              {currentFolder.name}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      {activeNav === 'browse' && currentFolder && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFolderId(currentFolder.parent_id)}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                          title="Back"
+                        >
+                          <ArrowLeft className="h-4 w-4" />
+                        </button>
+                      )}
+                      <h1 className="text-xl font-bold text-white">
+                        {activeNav === 'recent'
+                          ? 'Recent Uploads'
+                          : activeNav === 'popular'
+                            ? 'Popular Downloads'
+                            : currentFolder
+                              ? currentFolder.name
+                              : 'All Subject Folders'}
+                      </h1>
+                    </div>
+                  </div>
+
+                  {/* Filters */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="ss-subcard inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs">
+                      <Filter className="h-3.5 w-3.5" style={{ color: 'var(--ss-accent)' }} />
+                      <select
+                        value={typeFilter}
+                        onChange={(e) => setTypeFilter(e.target.value)}
+                        className="bg-transparent font-medium text-slate-200 outline-none"
+                      >
+                        <option value="all" className="bg-slate-900">All Types</option>
+                        <option value="pdf" className="bg-slate-900">PDF</option>
+                        <option value="doc" className="bg-slate-900">DOC / DOCX</option>
+                        <option value="ppt" className="bg-slate-900">PPT / PPTX</option>
+                        <option value="img" className="bg-slate-900">JPG / PNG</option>
+                        <option value="txt" className="bg-slate-900">TXT</option>
+                        <option value="zip" className="bg-slate-900">ZIP</option>
+                      </select>
+                    </div>
+
+                    <select
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as FileSortBy)}
+                      className="ss-subcard rounded-xl px-3 py-1.5 text-xs font-medium text-slate-200 outline-none"
+                    >
+                      <option value="newest" className="bg-slate-900">Newest First</option>
+                      <option value="popular" className="bg-slate-900">Most Downloaded</option>
+                      <option value="largest" className="bg-slate-900">Largest Size</option>
+                      <option value="name" className="bg-slate-900">Name (A-Z)</option>
                     </select>
                   </div>
-
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as FileSortBy)}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                  >
-                    <option value="newest">Newest First</option>
-                    <option value="popular">Most Downloaded</option>
-                    <option value="largest">Largest Size</option>
-                    <option value="name">Name (A-Z)</option>
-                  </select>
                 </div>
-              </div>
 
-              {/* Subfolders / Root folders when browsing */}
-              {activeNav === 'browse' && childFolders.length > 0 && (
-                <FolderGrid
-                  folders={childFolders}
-                  allFolders={folders}
-                  files={files}
+                {activeNav === 'browse' && childFolders.length > 0 && (
+                  <FolderGrid
+                    folders={childFolders}
+                    allFolders={folders}
+                    files={files}
+                    loading={dataLoading}
+                    onOpenFolder={handleOpenFolder}
+                    onCreateFolder={handleCreateFolderInline}
+                    onRenameFolder={handleRenameFolderInline}
+                    onDeleteFolder={handleDeleteFolderInline}
+                  />
+                )}
+
+                <FileTable
+                  files={filteredFiles}
+                  folders={folders}
                   loading={dataLoading}
-                  onOpenFolder={handleOpenFolder}
-                  onCreateFolder={handleCreateFolderInline}
-                  onRenameFolder={handleRenameFolderInline}
-                  onDeleteFolder={handleDeleteFolderInline}
+                  onPreview={setPreviewFile}
+                  onDownload={handleDownload}
+                  onDelete={handleDeleteFile}
+                  onReport={setReportFile}
+                  onSelectFolder={handleOpenFolder}
                 />
-              )}
+              </div>
+            )}
+          </main>
 
-              {/* Files Table */}
-              <FileTable
-                files={filteredFiles}
-                folders={folders}
-                loading={dataLoading}
-                onPreview={setPreviewFile}
-                onDownload={handleDownload}
-                onDelete={handleDeleteFile}
-                onReport={setReportFile}
-                onSelectFolder={handleOpenFolder}
-              />
-            </div>
-          )}
-        </main>
+          <footer
+            className="font-mono-tech border-t px-6 py-4 text-center text-[10.5px] tracking-[0.08em] text-slate-400"
+            style={{ borderColor: 'var(--ss-border)' }}
+          >
+            StudyShare · Built with care by Sarvesh Pandey
+          </footer>
+        </div>
       </div>
 
       {/* Modals */}
@@ -614,7 +668,10 @@ export function App() {
 
       {/* Toast notification */}
       {toast && (
-        <div className="animate-fade-in fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg dark:bg-slate-100 dark:text-slate-900">
+        <div
+          className="ss-panel animate-fade-in fixed bottom-5 right-5 z-50 rounded-xl px-4 py-2.5 text-xs font-medium text-white shadow-xl"
+          style={{ borderColor: 'var(--ss-border-strong)' }}
+        >
           {toast}
         </div>
       )}

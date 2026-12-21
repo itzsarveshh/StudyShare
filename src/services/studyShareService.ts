@@ -23,7 +23,18 @@ import type {
   UserRole,
 } from '../types';
 
-// In-memory store for Demo Mode (when Supabase credentials are not yet configured)
+// In-memory store for Demo Mode (when Supabase credentials are not yet configured, or dev-only preview)
+let devPreviewDataMode = false;
+export function setDevPreviewDataMode(enabled: boolean) {
+  if (import.meta.env.DEV) {
+    devPreviewDataMode = enabled;
+  }
+}
+
+function shouldUseDemoData(): boolean {
+  return !isSupabaseConfigured || !supabase || (import.meta.env.DEV && devPreviewDataMode);
+}
+
 let demoFolders: Folder[] = [...DEMO_FOLDERS];
 let demoFiles: StudyFile[] = [...DEMO_FILES];
 let demoProfiles: Profile[] = [...DEMO_PROFILES];
@@ -35,7 +46,7 @@ const demoRecentAnonTimestamps: number[] = [];
 export const studyShareService = {
   // ---------------- FOLDERS ----------------
   async getFolders(): Promise<Folder[]> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       return [...demoFolders].sort((a, b) => a.sort_order - b.sort_order);
     }
 
@@ -57,7 +68,7 @@ export const studyShareService = {
     const cleanName = name.trim();
     if (!cleanName) throw new Error('Folder name is required.');
 
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       const newFolder: Folder = {
         id: `folder-${Date.now()}`,
         name: cleanName,
@@ -116,7 +127,7 @@ export const studyShareService = {
     const cleanName = newName.trim();
     if (!cleanName) throw new Error('Folder name cannot be empty.');
 
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       const idx = demoFolders.findIndex((f) => f.id === folderId);
       if (idx === -1) throw new Error('Folder not found.');
       const updated = { ...demoFolders[idx], name: cleanName, slug: slugify(cleanName) };
@@ -146,7 +157,7 @@ export const studyShareService = {
   },
 
   async deleteFolder(folderId: string, actor: Profile): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       const toRemove = new Set<string>([folderId]);
       demoFolders
         .filter((f) => f.parent_id === folderId)
@@ -170,7 +181,7 @@ export const studyShareService = {
 
   // ---------------- FILES ----------------
   async getFiles(): Promise<StudyFile[]> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       return [...demoFiles].sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
@@ -202,7 +213,7 @@ export const studyShareService = {
       throw new Error('Your account is suspended from uploading files.');
     }
 
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       // Simulate anonymous rate limit in demo mode
       if (profile.is_anonymous) {
         const oneHourAgo = Date.now() - 3600_000;
@@ -306,7 +317,7 @@ export const studyShareService = {
   },
 
   async getSignedFileUrl(file: StudyFile, forDownload = false): Promise<string> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       const localUrl = demoBlobUrls.get(file.storage_path);
       if (localUrl) return localUrl;
 
@@ -337,7 +348,7 @@ export const studyShareService = {
   },
 
   async incrementDownload(fileId: string): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       demoFiles = demoFiles.map((f) =>
         f.id === fileId ? { ...f, download_count: f.download_count + 1 } : f
       );
@@ -348,7 +359,7 @@ export const studyShareService = {
   },
 
   async deleteFile(file: StudyFile, actor: Profile): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       if (actor.role !== 'admin' && file.uploader_id !== actor.id) {
         throw new Error('You can only delete your own uploads.');
       }
@@ -386,7 +397,7 @@ export const studyShareService = {
     reporter: Profile;
   }): Promise<void> {
     const { fileId, reason, details, reporter } = params;
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       const target = demoFiles.find((f) => f.id === fileId);
       const report: FileReport = {
         id: `report-${Date.now()}`,
@@ -415,7 +426,7 @@ export const studyShareService = {
 
   // ---------------- ADMIN ----------------
   async getAdminStats(): Promise<AdminStats> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       return {
         totalFiles: demoFiles.length,
         totalDownloads: demoFiles.reduce((acc, f) => acc + f.download_count, 0),
@@ -433,7 +444,7 @@ export const studyShareService = {
   },
 
   async getReports(): Promise<FileReport[]> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       return [...demoReports];
     }
 
@@ -457,7 +468,7 @@ export const studyShareService = {
     status: ReportStatus,
     admin: Profile
   ): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       demoReports = demoReports.map((r) =>
         r.id === reportId ? { ...r, status, reviewed_by: admin.id } : r
       );
@@ -472,7 +483,7 @@ export const studyShareService = {
   },
 
   async getAllProfiles(): Promise<Profile[]> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       return [...demoProfiles];
     }
 
@@ -486,7 +497,7 @@ export const studyShareService = {
   },
 
   async updateUserRole(userId: string, role: UserRole): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       demoProfiles = demoProfiles.map((p) => (p.id === userId ? { ...p, role } : p));
       return;
     }
@@ -496,7 +507,7 @@ export const studyShareService = {
   },
 
   async toggleUserBan(userId: string, isBanned: boolean): Promise<void> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       demoProfiles = demoProfiles.map((p) =>
         p.id === userId ? { ...p, is_banned: isBanned } : p
       );
@@ -511,7 +522,7 @@ export const studyShareService = {
   },
 
   async getActivityLogs(): Promise<ActivityLog[]> {
-    if (!isSupabaseConfigured || !supabase) {
+    if (shouldUseDemoData() || !supabase) {
       return [...demoLogs];
     }
 

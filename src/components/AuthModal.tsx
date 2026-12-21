@@ -7,6 +7,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  Sparkles,
   User,
   UserCheck,
   X,
@@ -25,7 +26,7 @@ interface AuthModalProps {
 }
 
 export function AuthModal({ isOpen, onClose, allowClose = true }: AuthModalProps) {
-  const { signIn, signUp, signInAsGuest, resetPassword } = useAuth();
+  const { signIn, signUp, signInAsGuest, resetPassword, enterDevPreview } = useAuth();
   const [tab, setTab] = useState<AuthTab>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -289,6 +290,22 @@ export function AuthModal({ isOpen, onClose, allowClose = true }: AuthModalProps
         <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
           Guests can browse, download, and upload up to 3 files/hour (displayed as &ldquo;Anonymous&rdquo;).
         </p>
+
+        {import.meta.env.DEV && (
+          <div className="mt-4 border-t border-slate-800 pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                enterDevPreview('student');
+                onClose?.();
+              }}
+              className="ss-btn-shine flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/10 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Preview Demo Mode (Dev Only)
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

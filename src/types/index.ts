@@ -83,7 +83,9 @@ export type NavSection =
   | 'browse'
   | 'recent'
   | 'popular'
-  | 'admin';
+  | 'admin'
+  | 'creator'
+  | 'settings';
 
 export type FileSortBy = 'newest' | 'oldest' | 'popular' | 'largest' | 'name';
 

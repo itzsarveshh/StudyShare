@@ -1,26 +1,40 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { DEMO_PROFILES } from '../data/demoData';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { setDevPreviewDataMode } from '../services/studyShareService';
 import type { Profile } from '../types';
+
+export const isDevPreviewAvailable = import.meta.env.DEV;
+const DEV_PREVIEW_STORAGE_KEY = 'studyshare_dev_preview_role';
 
 interface AuthContextValue {
   profile: Profile | null;
   loading: boolean;
   isAnonymous: boolean;
   isAdmin: boolean;
+  isDevPreview: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, fullName: string) => Promise<{ needsEmailConfirm: boolean }>;
   signInAsGuest: (captchaToken?: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   switchDemoRole: (role: 'student' | 'admin' | 'guest') => void;
+  enterDevPreview: (role?: 'student' | 'admin' | 'guest') => void;
+  exitDevPreview: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+function getDemoProfileByRole(role: 'student' | 'admin' | 'guest'): Profile {
+  if (role === 'admin') return DEMO_PROFILES[0];
+  if (role === 'guest') return DEMO_PROFILES[3];
+  return DEMO_PROFILES[1];
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isDevPreview, setIsDevPreview] = useState(false);
 
   const loadSupabaseProfile = useCallback(async (userId: string) => {
     if (!supabase) return;
@@ -33,7 +47,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!error && data) {
       setProfile(data as Profile);
     } else {
-      // Fallback if profile trigger hasn't settled yet
       const { data: userData } = await supabase.auth.getUser();
       const user = userData.user;
       if (user) {
@@ -53,8 +66,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Development-only preview check (statically eliminated in production builds)
+    if (import.meta.env.DEV) {
+      const params = new URLSearchParams(window.location.search);
+      const queryDemo = params.get('demo');
+      const savedRole = sessionStorage.getItem(DEV_PREVIEW_STORAGE_KEY) as
+        | 'student'
+        | 'admin'
+        | 'guest'
+        | null;
+
+      if (queryDemo === '1' || queryDemo === 'admin' || queryDemo === 'guest' || queryDemo === 'student') {
+        const role =
+          queryDemo === 'admin' || queryDemo === 'guest' || queryDemo === 'student'
+            ? queryDemo
+            : 'student';
+        sessionStorage.setItem(DEV_PREVIEW_STORAGE_KEY, role);
+        setDevPreviewDataMode(true);
+        setIsDevPreview(true);
+        setProfile(getDemoProfileByRole(role));
+        setLoading(false);
+        return;
+      }
+
+      if (savedRole && (savedRole === 'student' || savedRole === 'admin' || savedRole === 'guest')) {
+        setDevPreviewDataMode(true);
+        setIsDevPreview(true);
+        setProfile(getDemoProfileByRole(savedRole));
+        setLoading(false);
+        return;
+      }
+    }
+
     if (!isSupabaseConfigured || !supabase) {
-      // Demo Mode: start signed in as demo student so Phase 1 dashboard is immediately usable
       setProfile(DEMO_PROFILES[1]);
       setLoading(false);
       return;
@@ -88,6 +132,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       subscription.unsubscribe();
     };
   }, [loadSupabaseProfile]);
+
+  const enterDevPreview = (role: 'student' | 'admin' | 'guest' = 'student') => {
+    if (!import.meta.env.DEV) return;
+    sessionStorage.setItem(DEV_PREVIEW_STORAGE_KEY, role);
+    setDevPreviewDataMode(true);
+    setIsDevPreview(true);
+    setProfile(getDemoProfileByRole(role));
+  };
+
+  const exitDevPreview = () => {
+    if (!import.meta.env.DEV) return;
+    sessionStorage.removeItem(DEV_PREVIEW_STORAGE_KEY);
+    setDevPreviewDataMode(false);
+    setIsDevPreview(false);
+    setProfile(null);
+  };
 
   const signIn = async (email: string, password: string) => {
     if (!isSupabaseConfigured || !supabase) {
@@ -173,6 +233,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    if (import.meta.env.DEV && isDevPreview) {
+      exitDevPreview();
+      return;
+    }
+
     if (!isSupabaseConfigured || !supabase) {
       setProfile(null);
       return;
@@ -184,10 +249,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const switchDemoRole = (role: 'student' | 'admin' | 'guest') => {
-    if (isSupabaseConfigured) return;
-    if (role === 'admin') setProfile(DEMO_PROFILES[0]);
-    else if (role === 'guest') setProfile(DEMO_PROFILES[3]);
-    else setProfile(DEMO_PROFILES[1]);
+    if (isSupabaseConfigured && !(import.meta.env.DEV && isDevPreview)) return;
+    if (import.meta.env.DEV && isDevPreview) {
+      sessionStorage.setItem(DEV_PREVIEW_STORAGE_KEY, role);
+    }
+    setProfile(getDemoProfileByRole(role));
   };
 
   return (
@@ -197,12 +263,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         isAnonymous: Boolean(profile?.is_anonymous),
         isAdmin: profile?.role === 'admin' && !profile?.is_banned,
+        isDevPreview,
         signIn,
         signUp,
         signInAsGuest,
         resetPassword,
         signOut,
         switchDemoRole,
+        enterDevPreview,
+        exitDevPreview,
       }}
     >
       {children}
